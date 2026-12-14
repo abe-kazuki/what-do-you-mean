@@ -354,11 +354,12 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && url.pathname === '/api/return') {
       const b = await readBody(req);
-      const text = (b.text || '').trim();
-      fs.writeFileSync(path.join(WORK_DIR, 'return.md'), text ? text + '\n' : '(本筋に返すことはありません)\n');
+      const text = String(b.text || '').trim();
       // 「残す」を選んだときだけ置く。どこへ残すかはアプリは知らない。メインのClaudeが、その人のやり方で保存する
-      const keep = (b.keep || '').trim();
+      // return.md は「閉じた」合図なので最後に書く（keep.md が書けなかったのに、閉じたことにならないように）
+      const keep = String(b.keep || '').trim();
       if (keep) fs.writeFileSync(path.join(WORK_DIR, 'keep.md'), keep + '\n');
+      fs.writeFileSync(path.join(WORK_DIR, 'return.md'), text ? text + '\n' : '(本筋に返すことはありません)\n');
       cleanupForkedSessions();
       send(res, 200, { ok: true });
       setTimeout(() => { server.close(); process.exit(0); }, 500);

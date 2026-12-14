@@ -11,7 +11,8 @@ const STORE_KEY = 'what-do-you-mean-state';
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const apiHeaders = { 'Content-Type': 'application/json', 'X-What-Do-You-Mean-Token': TOKEN };
 
-// deepNext：選択メニューの「じっくり」。オンの間に作った付箋は、分身に深く考えさせる（effort high）
+// deepNext：選択メニューの「じっくり」。オンにして次に作る1枚だけ、分身に深く考えさせる（effort high）。
+// 付箋を作ると自動でオフに戻る（消し忘れて、遅く高い付箋が続かないように）
 const S = { stickies: {}, order: [], pan: { x: 40, y: 20 }, zoom: 1, seq: 0, focus: null, seeded: false, deepNext: false };
 let pendingCount = 0;
 let selCtx = null;
@@ -314,7 +315,7 @@ function showMenu(rect) {
 }
 function hideMenu() { $('#sel-menu').hidden = true; }
 
-// 「じっくり」は付箋を作らず、次に作る付箋の深さを切り替えるだけ。メニューは閉じない
+// 「じっくり」は付箋を作らず、次に作る1枚の深さを切り替えるだけ。メニューは閉じない
 function renderDeepToggle() {
   const t = $('#sel-deep');
   t.classList.toggle('on', !!S.deepNext);
@@ -382,6 +383,7 @@ function createSticky(type, ctx) {
     folded: false, impact: false, sessionId: null, messages: [], memo: '', busy: false,
     deep: type !== 'memo' && !!S.deepNext,
   };
+  if (st.deep) { S.deepNext = false; renderDeepToggle(); }
   S.stickies[id] = st;
   S.order.push(id);
   focusSticky(id);
@@ -1051,12 +1053,30 @@ $('#btn-draft').onclick = async () => {
 $('#keep-on').onchange = () => { $('#keep-box').hidden = !$('#keep-on').checked; };
 
 // 付箋のやりとりを、下書きの材料にする（どの付箋も対象。影響ありかどうかは問わない）
+// 長すぎるときは末尾を切らず、1件ごとの長さを縮めて全付箋を残す（新しい付箋が落ちないように）
+const KEEP_NOTES_MAX = 30000;
+// short() と違い改行を残す（回答の中のコードや箇条書きの形を崩さない）
+const clip = (t, n) => { const s = String(t || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 function keepNotes() {
-  return S.order.map((k) => S.stickies[k]).filter((s) => s.messages.length || s.memo).map((s) => {
-    const talk = s.messages.filter((m) => m.role !== 'error').map((m) => `${m.role === 'user' ? '質問' : '回答'}：${m.text.slice(0, 800)}`);
-    return [`### ［${KIND[s.type]}］${s.title}`, s.anchorText ? `本筋の該当箇所：${short(s.anchorText, 200)}` : '',
-      s.memo ? `自分のメモ：${s.memo}` : '', ...talk].filter(Boolean).join('\n');
-  }).join('\n\n').slice(0, 30000);
+  const items = S.order.map((k) => S.stickies[k]).filter((s) => s.messages.length || s.memo);
+  const build = (cap) => items.map((s) => {
+    const talk = s.messages.filter((m) => m.role !== 'error').map((m) => `${m.role === 'user' ? '質問' : '回答'}：${clip(m.text, cap)}`);
+    return [`### ［${KIND[s.type]}］${s.title}`, s.anchorText ? `本筋の該当箇所：${short(s.anchorText, Math.min(200, cap))}` : '',
+      s.memo ? `自分のメモ：${clip(s.memo, cap)}` : '', ...talk].filter(Boolean).join('\n');
+  });
+  let blocks = [];
+  for (const cap of [800, 400, 200, 100]) {
+    blocks = build(cap);
+    if (blocks.join('\n\n').length <= KEEP_NOTES_MAX) return blocks.join('\n\n');
+  }
+  // それでも収まらなければ、付箋の区切りで切り、落とした枚数を書き添える
+  const kept = [];
+  let len = 0;
+  for (const b of blocks) {
+    if (len + b.length + 2 > KEEP_NOTES_MAX - 100) break;
+    kept.push(b); len += b.length + 2;
+  }
+  return kept.join('\n\n') + `\n\n（ほかに付箋が${blocks.length - kept.length}枚ありますが、長すぎるため省きました）`;
 }
 
 $('#btn-keep-draft').onclick = async () => {
@@ -1091,7 +1111,13 @@ $('#btn-ret-send').onclick = () => {
   if (!t && !confirm('返す文が空です。何も返さずに閉じますか？')) return;
   finishWith(t);
 };
-$('#btn-ret-none').onclick = () => { if (confirm('何も返さずに閉じますか？付箋はすべて破棄されます。')) finishWith(''); };
+$('#btn-ret-none').onclick = () => {
+  // 「残す」にチェックがあれば、残す文は送る。確認文でそれを言う（全部捨てると思わせない）
+  const msg = keepText()
+    ? '本筋には何も返さずに閉じますか？付箋は破棄されますが、「残す」の文は残ります。'
+    : '何も返さずに閉じますか？付箋はすべて破棄されます。';
+  if (confirm(msg)) finishWith('');
+};
 
 window.addEventListener('resize', drawWires);
 init();

@@ -94,9 +94,9 @@ const idle = (page) => page.waitForFunction(() => document.querySelector('#pendi
   if (JSON.stringify(deepFirst) !== '[true]' || !deepOn || JSON.stringify(deepAfter) !== '[true,false]') {
     errors.push(`じっくりが効いていない: 初回=${JSON.stringify(deepFirst)} ボタン=${deepOn} 切替後=${JSON.stringify(deepAfter)}`);
   }
-  await select(page, '#main-body', '客単価');
-  await page.click('#sel-deep'); // 戻す（以降の付箋は普段どおり）
-  await page.keyboard.press('Escape');
+  // 1回きり：付箋を作ったらメニューの「じっくり」はオフに戻っていること
+  const deepNextAfter = await page.evaluate(() => document.querySelector('#sel-deep').classList.contains('on'));
+  if (deepNextAfter) errors.push('付箋を作ったあとも、メニューの「じっくり」がオンのまま');
 
   // インラインコードをまたぐ選択でも、出どころにマーカーが付くこと
   // 段落途中の改行（画面では空白）と、インラインコードの両方をまたぐ選択

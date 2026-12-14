@@ -14,6 +14,8 @@ echo "サンプル" > "$DIR/title.txt"
 if [ -n "$STICKIES" ]; then cp "$STICKIES" "$DIR/stickies.json"; fi
 
 echo "作業フォルダ: $DIR"
+# 前回の起動で残った URL と作業フォルダを消す（e2e が古いものを読まないように）
+rm -f "$ROOT/dev/.mock-url" "$ROOT/dev/.mock-dir"
 # 合言葉つきのURLを e2e が読める場所に写す
 # 作業フォルダも写す（e2e が keep.md などの書き出しを確かめるため）
 ( while [ ! -f "$DIR/url.txt" ]; do sleep 0.2; done; cp "$DIR/url.txt" "$ROOT/dev/.mock-url"; echo "$DIR" > "$ROOT/dev/.mock-dir" ) &

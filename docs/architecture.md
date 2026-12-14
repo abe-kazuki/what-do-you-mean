@@ -61,7 +61,7 @@ sequenceDiagram
 | `GET /api/init` | `main.md`・題名・プロジェクト名・セッションの有無・`stickies.json`（最大5件。`text` が文字列のものだけ） |
 | `POST /api/ask` | 付箋の質問。`deep: true` なら effort high。初回は `{action, anchor, question, sessionId(親), continueSession:false}` で親から**分岐**。続きは `{followUp, sessionId(この付箋), continueSession:true}` で同じセッションに積む |
 | `POST /api/runsql` | SQLの実行。参照だけのSQLか検査し、「いつものやり方で実行して」と頼む。**どの道具を使うかは指定しない**（`--allowedTools` を渡さないので、その人が普段 Claude Code に与えている許可がそのまま使われる）。メインが `bypassPermissions` ならそれも分身に渡す。` ```json {columns, rows}` と ` ```vega-lite`（data は書かせない）を返させる |
-| `POST /api/draft` | 返す文の下書き。分岐せず、メモだけを渡して軽いモデル（既定 sonnet）で作る。`mode: 'keep'` なら、すべての付箋のやりとりから「学んだこと／疑問・指摘」の下書きを作る |
+| `POST /api/draft` | 返す文の下書き。分岐せず、メモだけを渡して作る（モデルはメインと同じ、effort low）。`mode: 'keep'` なら、すべての付箋のやりとりから「学んだこと／疑問・指摘」の下書きを作る |
 | `POST /api/return` | `{text, keep}`。`return.md`（と、`keep` が空でなければ `keep.md`）を書き、このサーバーが作った分岐セッションの `.jsonl` を削除して終了 |
 
 ### セッションの木
@@ -73,7 +73,7 @@ sequenceDiagram
 
 ### Claude 呼び出しの安全策
 
-- 分身は `--effort low` で動かす（`FORK_EFFORT`）。モデルはメインのまま。深く考えるのはメインの仕事で、寄り道は軽く回す。レビュー付箋の切れ味は落ちるので、深く考えさせたい付箋だけユーザーが「じっくり」を選ぶ。`/api/ask` に `deep: true` が来たら `--effort high`（`DEEP_EFFORT`）にする。深さは付箋ごとに持ち（`st.deep`）、続きの質問にも効く。子付箋は親を引き継がず、作るときの選択メニューの状態で決まる。SQLの実行と下書きは深さに関係なく軽いまま。
+- 分身は `--effort low` で動かす（`FORK_EFFORT`）。モデルはメインのまま。深く考えるのはメインの仕事で、寄り道は軽く回す。レビュー付箋の切れ味は落ちるので、深く考えさせたい付箋だけユーザーが「じっくり」を選ぶ。`/api/ask` に `deep: true` が来たら `--effort high`（`DEEP_EFFORT`）にする。深さは付箋ごとに持ち（`st.deep`）、続きの質問にも効く。子付箋は親を引き継がず、作るときの選択メニューの状態で決まる。メニューの「じっくり」は1回きりで、付箋を1枚作るとオフに戻る（消し忘れ防止）。SQLの実行と下書きは深さに関係なく軽いまま。
 - 質問時は `askDisallowedTools`（Edit / Write / NotebookEdit / Bash）を禁止。編集と、承認前のSQL実行を防ぐ。
 - SQL実行時は `Edit` / `Write` / `NotebookEdit` だけ禁止し、許可は足さない。何で実行するかはその人の環境に委ねる。
 - SQLは `readOnlyError()` で検査し、`select`／`with` で始まる1文だけを通す。書き込みや複数文は、Claudeを呼ぶ前に弾く。
