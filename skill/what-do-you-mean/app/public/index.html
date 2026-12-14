@@ -54,6 +54,7 @@
   <button data-action="data">データで確かめる</button>
   <button data-action="review">レビュー</button>
   <button data-action="memo">メモ</button>
+  <button id="sel-deep" class="deep" aria-pressed="false" title="オンにすると、次に作る付箋1枚だけ深く考えさせる（遅く、費用も多め）">じっくり</button>
 </div>
 
 <div id="return-modal" class="modal-backdrop" hidden>
@@ -67,7 +68,17 @@
       <button id="btn-draft" class="btn-outline">選んだ付箋から下書きを作る</button>
     </div>
     <textarea id="ret-text" rows="7" placeholder="例：理解できた。本筋に1点だけ反映してほしい…"></textarea>
-    <p class="muted small">送ると、付箋と会話はすべて破棄されます。</p>
+    <label class="keep-toggle"><input type="checkbox" id="keep-on"> 学んだことと疑問を残す</label>
+    <div id="keep-box" hidden>
+      <p class="muted small keep-note">保存はメインの Claude が行います。保存先は、あなたの CLAUDE.md などの指示に従います（なければ聞かれます）。</p>
+      <div class="row">
+        <label for="keep-text" class="label">残すこと</label>
+        <span class="spacer"></span>
+        <button id="btn-keep-draft" class="btn-outline">すべての付箋から下書きを作る</button>
+      </div>
+      <textarea id="keep-text" rows="8" placeholder="## 学んだこと&#10;- …&#10;&#10;## 疑問・指摘&#10;- …"></textarea>
+    </div>
+    <p class="muted small">送ると、付箋と会話はすべて破棄されます（「残す」を選んだときは、上の文だけが残ります）。</p>
     <div class="row end">
       <button id="btn-ret-back" class="btn-outline">ボードに戻る</button>
       <button id="btn-ret-none" class="btn-outline">何も返さず閉じる</button>

@@ -3,4 +3,5 @@ dev/shots/
 .DS_Store
 package-lock.json
 dev/.mock-url
+dev/.mock-dir
 .playwright-mcp/

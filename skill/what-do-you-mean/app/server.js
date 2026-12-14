@@ -30,6 +30,8 @@ const TIMEOUT_SEC = Number(process.env.WHAT_DO_YOU_MEAN_TIMEOUT_SEC) || 300;
 // 寄り道は一番軽い思考量で回す。メインと同じモデルのまま、effort だけ落とす。
 // 深く考えさせたいのはメインの仕事で、ここは「わからないところを聞く」ための場所なので。
 const FORK_EFFORT = 'low';
+// 付箋で「じっくり」を選んだときだけ、こちらで考えさせる。選ぶのは毎回ユーザー（設定にはしない）
+const DEEP_EFFORT = 'high';
 
 // 以下はアプリがユーザーにした約束なので、変えられないようにしている。
 // 承認前は、ファイル編集もコマンド実行もさせない
@@ -194,14 +196,14 @@ function checkSql(raw) {
   return { sql };
 }
 
-function runClaude({ prompt, resume, fork, allowedTools, disallowedTools, appendSystem, matchMainMode }) {
+function runClaude({ prompt, resume, fork, allowedTools, disallowedTools, appendSystem, matchMainMode, deep }) {
   return new Promise((resolve) => {
     const cmd = ['-p', prompt, '--output-format', 'json'];
     if (resume) { cmd.push('--resume', resume); if (fork) cmd.push('--fork-session'); }
     if (appendSystem) cmd.push('--append-system-prompt', appendSystem);
     if (allowedTools && allowedTools.length) cmd.push('--allowedTools', ...allowedTools);
     if (disallowedTools && disallowedTools.length) cmd.push('--disallowedTools', ...disallowedTools);
-    cmd.push('--effort', FORK_EFFORT);
+    cmd.push('--effort', deep ? DEEP_EFFORT : FORK_EFFORT);
     // メインが確認なしなら分身も合わせる。禁止したツールは、このモードでも使えないままになる
     if (matchMainMode && AUTO_RUN) cmd.push('--permission-mode', 'bypassPermissions');
 
@@ -288,6 +290,7 @@ const server = http.createServer(async (req, res) => {
         fork: !b.continueSession,
         appendSystem: SYSTEM_APPEND,
         disallowedTools: ASK_DISALLOWED,
+        deep: b.deep === true,
       });
       return send(res, 200, result);
     }
@@ -324,6 +327,20 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && url.pathname === '/api/draft') {
       const b = await readBody(req);
+      // 「残す」の下書き。あとで読み返す記録なので、本筋への注文ではなく、分かったことと残った疑問に分ける
+      if (b.mode === 'keep') {
+        const prompt = [
+          '以下は、ユーザーがClaudeの出力（本筋）を理解する過程でたどった寄り道の記録です。',
+          'これをもとに、ユーザーがあとで読み返すための記録を、ユーザーの一人称で下書きしてください。',
+          '形式：次の2つの見出しだけを使う。',
+          '## 学んだこと … 箇条書き。このPR・コード・仕組みについて分かったこと。各1〜2文。ファイル名や関数名が分かれば添える。',
+          '## 疑問・指摘 … 箇条書き。解消していない疑問や、気づいたおかしな点（PRへのコメント候補になるもの）。なければ「なし」。',
+          '全体で20行以内。記録にないことは足さない。前置きや説明は書かず、本文だけを出力すること。',
+          '',
+          b.notes || '',
+        ].join('\n');
+        return send(res, 200, await runClaude({ prompt, disallowedTools: ASK_DISALLOWED }));
+      }
       const prompt = [
         '以下は、ユーザーがClaudeの出力（本筋）を理解する過程で「本筋に影響あり」とした寄り道のメモです。',
         'これをもとに、メインの作業セッションのClaudeに返す短いメッセージを、ユーザーの一人称で下書きしてください。',
@@ -337,7 +354,11 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && url.pathname === '/api/return') {
       const b = await readBody(req);
-      const text = (b.text || '').trim();
+      const text = String(b.text || '').trim();
+      // 「残す」を選んだときだけ置く。どこへ残すかはアプリは知らない。メインのClaudeが、その人のやり方で保存する
+      // return.md は「閉じた」合図なので最後に書く（keep.md が書けなかったのに、閉じたことにならないように）
+      const keep = String(b.keep || '').trim();
+      if (keep) fs.writeFileSync(path.join(WORK_DIR, 'keep.md'), keep + '\n');
       fs.writeFileSync(path.join(WORK_DIR, 'return.md'), text ? text + '\n' : '(本筋に返すことはありません)\n');
       cleanupForkedSessions();
       send(res, 200, { ok: true });
@@ -365,7 +386,7 @@ server.listen(Number(args.port || 0), '127.0.0.1', () => {
   console.log(`メインのセッション: ${mainSessionId || '(見つかりません)'}`);
   console.log(`分身を動かす場所: ${SPAWN_CWD}`);
   console.log(`メインの権限モード: ${MAIN_MODE || '(分かりません)'}${AUTO_RUN ? ' → SQLは確認なしで実行します' : ''}`);
-  console.log(`分身の思考量: ${FORK_EFFORT}`);
+  console.log(`分身の思考量: ${FORK_EFFORT}（じっくりの付箋は ${DEEP_EFFORT}）`);
   if (!args['no-open']) openBrowser(url);
 });
 

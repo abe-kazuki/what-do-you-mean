@@ -11,7 +11,9 @@ const STORE_KEY = 'what-do-you-mean-state';
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const apiHeaders = { 'Content-Type': 'application/json', 'X-What-Do-You-Mean-Token': TOKEN };
 
-const S = { stickies: {}, order: [], pan: { x: 40, y: 20 }, zoom: 1, seq: 0, focus: null, seeded: false };
+// deepNext：選択メニューの「じっくり」。オンにして次に作る1枚だけ、分身に深く考えさせる（effort high）。
+// 付箋を作ると自動でオフに戻る（消し忘れて、遅く高い付箋が続かないように）
+const S = { stickies: {}, order: [], pan: { x: 40, y: 20 }, zoom: 1, seq: 0, focus: null, seeded: false, deepNext: false };
 let pendingCount = 0;
 let selCtx = null;
 let mmSeq = 0;
@@ -79,6 +81,7 @@ async function init() {
   // 貼るのは一度だけ。枚数ではなく「貼ったか」で見る（消した付箋がリロードで戻ってこないように）
   if (!S.seeded) { S.seeded = true; addGivenStickies(data.stickies); }
   applyView();
+  renderDeepToggle();
   renderAll();
 }
 
@@ -312,6 +315,14 @@ function showMenu(rect) {
 }
 function hideMenu() { $('#sel-menu').hidden = true; }
 
+// 「じっくり」は付箋を作らず、次に作る1枚の深さを切り替えるだけ。メニューは閉じない
+function renderDeepToggle() {
+  const t = $('#sel-deep');
+  t.classList.toggle('on', !!S.deepNext);
+  t.setAttribute('aria-pressed', S.deepNext ? 'true' : 'false');
+}
+$('#sel-deep').addEventListener('click', () => { S.deepNext = !S.deepNext; renderDeepToggle(); save(); });
+
 $('#sel-menu').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-action]');
   if (!b || !selCtx) return;
@@ -370,7 +381,9 @@ function createSticky(type, ctx) {
     anchorY: ctx ? ctx.anchorY : 0,
     x: Math.round(pos.x), y: Math.round(pos.y),
     folded: false, impact: false, sessionId: null, messages: [], memo: '', busy: false,
+    deep: type !== 'memo' && !!S.deepNext,
   };
+  if (st.deep) { S.deepNext = false; renderDeepToggle(); }
   S.stickies[id] = st;
   S.order.push(id);
   focusSticky(id);
@@ -426,8 +439,8 @@ async function ask(st, { action, question, followUp }) {
   const parentSession = st.parent && st.parent !== 'main' && S.stickies[st.parent] ? S.stickies[st.parent].sessionId : null;
   const first = !st.sessionId;
   const body = first
-    ? { action, anchor: anchorFor(st), question, sessionId: parentSession, continueSession: false }
-    : { followUp, sessionId: st.sessionId, continueSession: true };
+    ? { action, anchor: anchorFor(st), question, sessionId: parentSession, continueSession: false, deep: !!st.deep }
+    : { followUp, sessionId: st.sessionId, continueSession: true, deep: !!st.deep };
   st.messages.push({ role: 'user', text: question || followUp || ACTION_LABEL[action] || '質問' });
   if (first && action === 'question' && question) st.title = short(question, 40);
   st.busy = true; setPending(1); renderSticky(st);
@@ -514,12 +527,20 @@ function renderSticky(st, skipWires) {
   const impactBtn = el('button', 'st-btn' + (st.impact ? ' on' : ''), '本筋に影響あり');
   impactBtn.title = 'メインに返す候補にする';
   impactBtn.onclick = () => { st.impact = !st.impact; renderAll(); };
+  // 深さは付箋ごと。途中で切り替えると、次の質問から効く
+  let deepBtn = null;
+  if (st.type !== 'memo') {
+    deepBtn = el('button', 'st-btn deep' + (st.deep ? ' on' : ''), 'じっくり');
+    deepBtn.title = st.deep ? '深く考えさせています（遅く、費用も多め）。押すと次の質問から軽く戻す' : '押すと、次の質問から深く考えさせる（遅く、費用も多め）';
+    deepBtn.setAttribute('aria-pressed', st.deep ? 'true' : 'false');
+    deepBtn.onclick = () => { st.deep = !st.deep; save(); renderSticky(st); };
+  }
   const foldBtn = el('button', 'st-btn', 'たたむ');
   foldBtn.onclick = () => { st.folded = true; renderAll(); };
   const delBtn = el('button', 'st-btn', '×');
   delBtn.setAttribute('aria-label', 'この付箋を消す');
   delBtn.onclick = () => removeSticky(st.id);
-  head.append(impactBtn, foldBtn, delBtn);
+  head.append(...[deepBtn, impactBtn, foldBtn, delBtn].filter(Boolean));
   box.append(head);
   attachDrag(head, st);
 
@@ -1028,8 +1049,58 @@ $('#btn-draft').onclick = async () => {
   if (!ta.value.trim() || confirm('今の文を下書きで置き換えますか？')) ta.value = r.text.trim();
 };
 
+// ---- 残す（明示したときだけ。付箋そのものではなく、学んだことと疑問の要約を残す） ----
+$('#keep-on').onchange = () => { $('#keep-box').hidden = !$('#keep-on').checked; };
+
+// 付箋のやりとりを、下書きの材料にする（どの付箋も対象。影響ありかどうかは問わない）
+// 長すぎるときは末尾を切らず、1件ごとの長さを縮めて全付箋を残す（新しい付箋が落ちないように）
+const KEEP_NOTES_MAX = 30000;
+// short() と違い改行を残す（回答の中のコードや箇条書きの形を崩さない）
+const clip = (t, n) => { const s = String(t || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
+function keepNotes() {
+  const items = S.order.map((k) => S.stickies[k]).filter((s) => s.messages.length || s.memo);
+  const build = (cap) => items.map((s) => {
+    const talk = s.messages.filter((m) => m.role !== 'error').map((m) => `${m.role === 'user' ? '質問' : '回答'}：${clip(m.text, cap)}`);
+    return [`### ［${KIND[s.type]}］${s.title}`, s.anchorText ? `本筋の該当箇所：${short(s.anchorText, Math.min(200, cap))}` : '',
+      s.memo ? `自分のメモ：${clip(s.memo, cap)}` : '', ...talk].filter(Boolean).join('\n');
+  });
+  let blocks = [];
+  for (const cap of [800, 400, 200, 100]) {
+    blocks = build(cap);
+    if (blocks.join('\n\n').length <= KEEP_NOTES_MAX) return blocks.join('\n\n');
+  }
+  // それでも収まらなければ、付箋の区切りで切り、落とした枚数を書き添える
+  const kept = [];
+  let len = 0;
+  for (const b of blocks) {
+    if (len + b.length + 2 > KEEP_NOTES_MAX - 100) break;
+    kept.push(b); len += b.length + 2;
+  }
+  return kept.join('\n\n') + `\n\n（ほかに付箋が${blocks.length - kept.length}枚ありますが、長すぎるため省きました）`;
+}
+
+$('#btn-keep-draft').onclick = async () => {
+  const notes = keepNotes();
+  if (!notes) { alert('付箋がまだありません。'); return; }
+  const btn = $('#btn-keep-draft');
+  btn.disabled = true; btn.textContent = '下書きを作っています…';
+  const r = await post('/api/draft', { notes, mode: 'keep' });
+  btn.disabled = false; btn.textContent = 'すべての付箋から下書きを作る';
+  const ta = $('#keep-text');
+  if (!r.ok) { alert(r.error || '下書きを作れませんでした'); return; }
+  if (!ta.value.trim() || confirm('今の文を下書きで置き換えますか？')) ta.value = r.text.trim();
+};
+
+// 残す欄の中身。チェックを外していれば何も残さない
+function keepText() {
+  if (!$('#keep-on').checked) return '';
+  return $('#keep-text').value.trim();
+}
+
 async function finishWith(text) {
-  const r = await post('/api/return', { text });
+  const keep = keepText();
+  if ($('#keep-on').checked && !keep && !confirm('「残す」が空です。何も残さずに閉じますか？')) return;
+  const r = await post('/api/return', { text, keep });
   if (!r.ok) { alert(r.error || '送れませんでした'); return; }
   try { sessionStorage.removeItem(STORE_KEY); } catch (_) {}
   $('#return-modal').hidden = true;
@@ -1040,7 +1111,13 @@ $('#btn-ret-send').onclick = () => {
   if (!t && !confirm('返す文が空です。何も返さずに閉じますか？')) return;
   finishWith(t);
 };
-$('#btn-ret-none').onclick = () => { if (confirm('何も返さずに閉じますか？付箋はすべて破棄されます。')) finishWith(''); };
+$('#btn-ret-none').onclick = () => {
+  // 「残す」にチェックがあれば、残す文は送る。確認文でそれを言う（全部捨てると思わせない）
+  const msg = keepText()
+    ? '本筋には何も返さずに閉じますか？付箋は破棄されますが、「残す」の文は残ります。'
+    : '何も返さずに閉じますか？付箋はすべて破棄されます。';
+  if (confirm(msg)) finishWith('');
+};
 
 window.addEventListener('resize', drawWires);
 init();

@@ -78,6 +78,26 @@ const idle = (page) => page.waitForFunction(() => document.querySelector('#pendi
   await action(page, 'term');
   await idle(page);
 
+  // じっくり：メニューで選んだ付箋だけ深く考えさせ、途中で切り替えた付箋は次の質問から効くこと
+  const deepMark = () => page.evaluate(() => [...document.querySelectorAll('.sticky.focused .msg.assistant')].map((m) => m.textContent.includes('mock: じっくり')));
+  await select(page, '#main-body', '客単価');
+  await page.click('#sel-deep');
+  await action(page, 'term');
+  await idle(page);
+  const deepFirst = await deepMark();
+  const deepOn = await page.evaluate(() => document.querySelector('.sticky.focused .st-btn.deep').classList.contains('on'));
+  await page.click('.sticky.focused .st-btn.deep');
+  await page.fill('.sticky.focused textarea', '値上げとの違いは？');
+  await page.click('.sticky.focused .st-input button');
+  await idle(page);
+  const deepAfter = await deepMark();
+  if (JSON.stringify(deepFirst) !== '[true]' || !deepOn || JSON.stringify(deepAfter) !== '[true,false]') {
+    errors.push(`じっくりが効いていない: 初回=${JSON.stringify(deepFirst)} ボタン=${deepOn} 切替後=${JSON.stringify(deepAfter)}`);
+  }
+  // 1回きり：付箋を作ったらメニューの「じっくり」はオフに戻っていること
+  const deepNextAfter = await page.evaluate(() => document.querySelector('#sel-deep').classList.contains('on'));
+  if (deepNextAfter) errors.push('付箋を作ったあとも、メニューの「じっくり」がオンのまま');
+
   // インラインコードをまたぐ選択でも、出どころにマーカーが付くこと
   // 段落途中の改行（画面では空白）と、インラインコードの両方をまたぐ選択
   await select(page, '#main-body', '集計は daily_sales テーブルの amount 列を日別に合計したものです。 実績値なので、取り消し分は差し引いてあります。');
@@ -166,9 +186,23 @@ const idle = (page) => page.waitForFunction(() => document.querySelector('#pendi
   await page.click('#btn-finish');
   await page.click('#btn-draft');
   await page.waitForFunction(() => document.querySelector('#ret-text').value.length > 0);
+  // 残す：チェックしたときだけ欄が開き、すべての付箋から下書きを作れること
+  if (await page.isVisible('#keep-box')) errors.push('残す欄が最初から開いている');
+  await page.check('#keep-on');
+  await page.click('#btn-keep-draft');
+  await page.waitForFunction(() => document.querySelector('#keep-text').value.includes('## 学んだこと'));
   await page.screenshot({ path: `${OUT}/7-return.png` });
   await page.click('#btn-ret-send');
   await page.waitForSelector('#done:not([hidden])');
+  // 作業フォルダに keep.md が置かれていること（作業フォルダは run-mock.sh が dev/.mock-dir に書く）
+  const dirFile = require('path').join(__dirname, '.mock-dir');
+  const workDir = fs.existsSync(dirFile) ? fs.readFileSync(dirFile, 'utf8').trim() : '';
+  if (!workDir) errors.push('作業フォルダが分からない（dev/.mock-dir がない）');
+  else {
+    const keepPath = require('path').join(workDir, 'keep.md');
+    await page.waitForTimeout(300);
+    if (!fs.existsSync(keepPath) || !fs.readFileSync(keepPath, 'utf8').includes('## 疑問・指摘')) errors.push('keep.md が書かれていない');
+  }
   console.log('errors:', JSON.stringify(errors, null, 1));
   await browser.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });
