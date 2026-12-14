@@ -11,7 +11,8 @@ const STORE_KEY = 'what-do-you-mean-state';
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const apiHeaders = { 'Content-Type': 'application/json', 'X-What-Do-You-Mean-Token': TOKEN };
 
-const S = { stickies: {}, order: [], pan: { x: 40, y: 20 }, zoom: 1, seq: 0, focus: null, seeded: false };
+// deepNext：選択メニューの「じっくり」。オンの間に作った付箋は、分身に深く考えさせる（effort high）
+const S = { stickies: {}, order: [], pan: { x: 40, y: 20 }, zoom: 1, seq: 0, focus: null, seeded: false, deepNext: false };
 let pendingCount = 0;
 let selCtx = null;
 let mmSeq = 0;
@@ -79,6 +80,7 @@ async function init() {
   // 貼るのは一度だけ。枚数ではなく「貼ったか」で見る（消した付箋がリロードで戻ってこないように）
   if (!S.seeded) { S.seeded = true; addGivenStickies(data.stickies); }
   applyView();
+  renderDeepToggle();
   renderAll();
 }
 
@@ -312,6 +314,14 @@ function showMenu(rect) {
 }
 function hideMenu() { $('#sel-menu').hidden = true; }
 
+// 「じっくり」は付箋を作らず、次に作る付箋の深さを切り替えるだけ。メニューは閉じない
+function renderDeepToggle() {
+  const t = $('#sel-deep');
+  t.classList.toggle('on', !!S.deepNext);
+  t.setAttribute('aria-pressed', S.deepNext ? 'true' : 'false');
+}
+$('#sel-deep').addEventListener('click', () => { S.deepNext = !S.deepNext; renderDeepToggle(); save(); });
+
 $('#sel-menu').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-action]');
   if (!b || !selCtx) return;
@@ -370,6 +380,7 @@ function createSticky(type, ctx) {
     anchorY: ctx ? ctx.anchorY : 0,
     x: Math.round(pos.x), y: Math.round(pos.y),
     folded: false, impact: false, sessionId: null, messages: [], memo: '', busy: false,
+    deep: type !== 'memo' && !!S.deepNext,
   };
   S.stickies[id] = st;
   S.order.push(id);
@@ -426,8 +437,8 @@ async function ask(st, { action, question, followUp }) {
   const parentSession = st.parent && st.parent !== 'main' && S.stickies[st.parent] ? S.stickies[st.parent].sessionId : null;
   const first = !st.sessionId;
   const body = first
-    ? { action, anchor: anchorFor(st), question, sessionId: parentSession, continueSession: false }
-    : { followUp, sessionId: st.sessionId, continueSession: true };
+    ? { action, anchor: anchorFor(st), question, sessionId: parentSession, continueSession: false, deep: !!st.deep }
+    : { followUp, sessionId: st.sessionId, continueSession: true, deep: !!st.deep };
   st.messages.push({ role: 'user', text: question || followUp || ACTION_LABEL[action] || '質問' });
   if (first && action === 'question' && question) st.title = short(question, 40);
   st.busy = true; setPending(1); renderSticky(st);
@@ -514,12 +525,20 @@ function renderSticky(st, skipWires) {
   const impactBtn = el('button', 'st-btn' + (st.impact ? ' on' : ''), '本筋に影響あり');
   impactBtn.title = 'メインに返す候補にする';
   impactBtn.onclick = () => { st.impact = !st.impact; renderAll(); };
+  // 深さは付箋ごと。途中で切り替えると、次の質問から効く
+  let deepBtn = null;
+  if (st.type !== 'memo') {
+    deepBtn = el('button', 'st-btn deep' + (st.deep ? ' on' : ''), 'じっくり');
+    deepBtn.title = st.deep ? '深く考えさせています（遅く、費用も多め）。押すと次の質問から軽く戻す' : '押すと、次の質問から深く考えさせる（遅く、費用も多め）';
+    deepBtn.setAttribute('aria-pressed', st.deep ? 'true' : 'false');
+    deepBtn.onclick = () => { st.deep = !st.deep; save(); renderSticky(st); };
+  }
   const foldBtn = el('button', 'st-btn', 'たたむ');
   foldBtn.onclick = () => { st.folded = true; renderAll(); };
   const delBtn = el('button', 'st-btn', '×');
   delBtn.setAttribute('aria-label', 'この付箋を消す');
   delBtn.onclick = () => removeSticky(st.id);
-  head.append(impactBtn, foldBtn, delBtn);
+  head.append(...[deepBtn, impactBtn, foldBtn, delBtn].filter(Boolean));
   box.append(head);
   attachDrag(head, st);
 

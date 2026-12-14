@@ -30,6 +30,8 @@ const TIMEOUT_SEC = Number(process.env.WHAT_DO_YOU_MEAN_TIMEOUT_SEC) || 300;
 // 寄り道は一番軽い思考量で回す。メインと同じモデルのまま、effort だけ落とす。
 // 深く考えさせたいのはメインの仕事で、ここは「わからないところを聞く」ための場所なので。
 const FORK_EFFORT = 'low';
+// 付箋で「じっくり」を選んだときだけ、こちらで考えさせる。選ぶのは毎回ユーザー（設定にはしない）
+const DEEP_EFFORT = 'high';
 
 // 以下はアプリがユーザーにした約束なので、変えられないようにしている。
 // 承認前は、ファイル編集もコマンド実行もさせない
@@ -194,14 +196,14 @@ function checkSql(raw) {
   return { sql };
 }
 
-function runClaude({ prompt, resume, fork, allowedTools, disallowedTools, appendSystem, matchMainMode }) {
+function runClaude({ prompt, resume, fork, allowedTools, disallowedTools, appendSystem, matchMainMode, deep }) {
   return new Promise((resolve) => {
     const cmd = ['-p', prompt, '--output-format', 'json'];
     if (resume) { cmd.push('--resume', resume); if (fork) cmd.push('--fork-session'); }
     if (appendSystem) cmd.push('--append-system-prompt', appendSystem);
     if (allowedTools && allowedTools.length) cmd.push('--allowedTools', ...allowedTools);
     if (disallowedTools && disallowedTools.length) cmd.push('--disallowedTools', ...disallowedTools);
-    cmd.push('--effort', FORK_EFFORT);
+    cmd.push('--effort', deep ? DEEP_EFFORT : FORK_EFFORT);
     // メインが確認なしなら分身も合わせる。禁止したツールは、このモードでも使えないままになる
     if (matchMainMode && AUTO_RUN) cmd.push('--permission-mode', 'bypassPermissions');
 
@@ -288,6 +290,7 @@ const server = http.createServer(async (req, res) => {
         fork: !b.continueSession,
         appendSystem: SYSTEM_APPEND,
         disallowedTools: ASK_DISALLOWED,
+        deep: b.deep === true,
       });
       return send(res, 200, result);
     }
@@ -365,7 +368,7 @@ server.listen(Number(args.port || 0), '127.0.0.1', () => {
   console.log(`メインのセッション: ${mainSessionId || '(見つかりません)'}`);
   console.log(`分身を動かす場所: ${SPAWN_CWD}`);
   console.log(`メインの権限モード: ${MAIN_MODE || '(分かりません)'}${AUTO_RUN ? ' → SQLは確認なしで実行します' : ''}`);
-  console.log(`分身の思考量: ${FORK_EFFORT}`);
+  console.log(`分身の思考量: ${FORK_EFFORT}（じっくりの付箋は ${DEEP_EFFORT}）`);
   if (!args['no-open']) openBrowser(url);
 });
 

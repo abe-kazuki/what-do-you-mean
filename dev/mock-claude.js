@@ -32,6 +32,8 @@ if (prompt.includes('実行を承認しました')) {
 } else {
   text = '中央店の10月の売上が前月より18%増えた、という話です。その理由として、10月12日・13日に近くの公園であった音楽イベントを挙げています。イベント当日の売上が高かったことと、客単価が上がったことの2つを根拠にしています。';
 }
+// 「じっくり」の付箋は effort high で呼ばれる。e2e で確かめられるよう、印を付けて返す
+if (argv[argv.indexOf('--effort') + 1] === 'high') text += '\n\n（mock: じっくり）';
 setTimeout(() => {
   process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: text, session_id: sid, total_cost_usd: 0 }));
 }, Number(process.env.WHAT_DO_YOU_MEAN_MOCK_DELAY) || 600);

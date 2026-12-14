@@ -78,6 +78,26 @@ const idle = (page) => page.waitForFunction(() => document.querySelector('#pendi
   await action(page, 'term');
   await idle(page);
 
+  // じっくり：メニューで選んだ付箋だけ深く考えさせ、途中で切り替えた付箋は次の質問から効くこと
+  const deepMark = () => page.evaluate(() => [...document.querySelectorAll('.sticky.focused .msg.assistant')].map((m) => m.textContent.includes('mock: じっくり')));
+  await select(page, '#main-body', '客単価');
+  await page.click('#sel-deep');
+  await action(page, 'term');
+  await idle(page);
+  const deepFirst = await deepMark();
+  const deepOn = await page.evaluate(() => document.querySelector('.sticky.focused .st-btn.deep').classList.contains('on'));
+  await page.click('.sticky.focused .st-btn.deep');
+  await page.fill('.sticky.focused textarea', '値上げとの違いは？');
+  await page.click('.sticky.focused .st-input button');
+  await idle(page);
+  const deepAfter = await deepMark();
+  if (JSON.stringify(deepFirst) !== '[true]' || !deepOn || JSON.stringify(deepAfter) !== '[true,false]') {
+    errors.push(`じっくりが効いていない: 初回=${JSON.stringify(deepFirst)} ボタン=${deepOn} 切替後=${JSON.stringify(deepAfter)}`);
+  }
+  await select(page, '#main-body', '客単価');
+  await page.click('#sel-deep'); // 戻す（以降の付箋は普段どおり）
+  await page.keyboard.press('Escape');
+
   // インラインコードをまたぐ選択でも、出どころにマーカーが付くこと
   // 段落途中の改行（画面では空白）と、インラインコードの両方をまたぐ選択
   await select(page, '#main-body', '集計は daily_sales テーブルの amount 列を日別に合計したものです。 実績値なので、取り消し分は差し引いてあります。');
