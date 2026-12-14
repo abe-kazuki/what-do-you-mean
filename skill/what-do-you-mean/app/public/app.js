@@ -1047,8 +1047,40 @@ $('#btn-draft').onclick = async () => {
   if (!ta.value.trim() || confirm('今の文を下書きで置き換えますか？')) ta.value = r.text.trim();
 };
 
+// ---- 残す（明示したときだけ。付箋そのものではなく、学んだことと疑問の要約を残す） ----
+$('#keep-on').onchange = () => { $('#keep-box').hidden = !$('#keep-on').checked; };
+
+// 付箋のやりとりを、下書きの材料にする（どの付箋も対象。影響ありかどうかは問わない）
+function keepNotes() {
+  return S.order.map((k) => S.stickies[k]).filter((s) => s.messages.length || s.memo).map((s) => {
+    const talk = s.messages.filter((m) => m.role !== 'error').map((m) => `${m.role === 'user' ? '質問' : '回答'}：${m.text.slice(0, 800)}`);
+    return [`### ［${KIND[s.type]}］${s.title}`, s.anchorText ? `本筋の該当箇所：${short(s.anchorText, 200)}` : '',
+      s.memo ? `自分のメモ：${s.memo}` : '', ...talk].filter(Boolean).join('\n');
+  }).join('\n\n').slice(0, 30000);
+}
+
+$('#btn-keep-draft').onclick = async () => {
+  const notes = keepNotes();
+  if (!notes) { alert('付箋がまだありません。'); return; }
+  const btn = $('#btn-keep-draft');
+  btn.disabled = true; btn.textContent = '下書きを作っています…';
+  const r = await post('/api/draft', { notes, mode: 'keep' });
+  btn.disabled = false; btn.textContent = 'すべての付箋から下書きを作る';
+  const ta = $('#keep-text');
+  if (!r.ok) { alert(r.error || '下書きを作れませんでした'); return; }
+  if (!ta.value.trim() || confirm('今の文を下書きで置き換えますか？')) ta.value = r.text.trim();
+};
+
+// 残す欄の中身。チェックを外していれば何も残さない
+function keepText() {
+  if (!$('#keep-on').checked) return '';
+  return $('#keep-text').value.trim();
+}
+
 async function finishWith(text) {
-  const r = await post('/api/return', { text });
+  const keep = keepText();
+  if ($('#keep-on').checked && !keep && !confirm('「残す」が空です。何も残さずに閉じますか？')) return;
+  const r = await post('/api/return', { text, keep });
   if (!r.ok) { alert(r.error || '送れませんでした'); return; }
   try { sessionStorage.removeItem(STORE_KEY); } catch (_) {}
   $('#return-modal').hidden = true;

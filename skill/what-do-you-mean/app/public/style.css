@@ -247,6 +247,11 @@ details.result > summary { cursor: pointer; font-family: var(--font); font-size:
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .row.end { justify-content: flex-end; margin: 0; }
 .label { font-size: 13px; font-weight: 700; }
+/* 残す（明示したときだけ） */
+.keep-toggle { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer; }
+.keep-toggle input { width: 17px; height: 17px; }
+.muted.small.keep-note { margin: 4px 0 10px; }
+#keep-text { width: 100%; font-family: var(--serif); font-size: 14px; line-height: 1.9; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 2px; background: var(--paper); color: var(--ink); resize: vertical; }
 #ret-text { width: 100%; font-family: var(--serif); font-size: 14px; line-height: 1.9; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 2px; background: var(--paper); color: var(--ink); resize: vertical; }
 .btn-primary { font-family: var(--serif); font-size: 14px; min-height: 42px; padding: 0 22px; border: 0; border-radius: 999px; background: rgba(43,53,80,.92); color: #fff; }
 .btn-outline { font-size: 13px; min-height: 42px; padding: 0 18px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; color: var(--ink-soft); }

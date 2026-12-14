@@ -186,9 +186,23 @@ const idle = (page) => page.waitForFunction(() => document.querySelector('#pendi
   await page.click('#btn-finish');
   await page.click('#btn-draft');
   await page.waitForFunction(() => document.querySelector('#ret-text').value.length > 0);
+  // 残す：チェックしたときだけ欄が開き、すべての付箋から下書きを作れること
+  if (await page.isVisible('#keep-box')) errors.push('残す欄が最初から開いている');
+  await page.check('#keep-on');
+  await page.click('#btn-keep-draft');
+  await page.waitForFunction(() => document.querySelector('#keep-text').value.includes('## 学んだこと'));
   await page.screenshot({ path: `${OUT}/7-return.png` });
   await page.click('#btn-ret-send');
   await page.waitForSelector('#done:not([hidden])');
+  // 作業フォルダに keep.md が置かれていること（作業フォルダは run-mock.sh が dev/.mock-dir に書く）
+  const dirFile = require('path').join(__dirname, '.mock-dir');
+  const workDir = fs.existsSync(dirFile) ? fs.readFileSync(dirFile, 'utf8').trim() : '';
+  if (!workDir) errors.push('作業フォルダが分からない（dev/.mock-dir がない）');
+  else {
+    const keepPath = require('path').join(workDir, 'keep.md');
+    await page.waitForTimeout(300);
+    if (!fs.existsSync(keepPath) || !fs.readFileSync(keepPath, 'utf8').includes('## 疑問・指摘')) errors.push('keep.md が書かれていない');
+  }
   console.log('errors:', JSON.stringify(errors, null, 1));
   await browser.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

@@ -15,7 +15,8 @@ if [ -n "$STICKIES" ]; then cp "$STICKIES" "$DIR/stickies.json"; fi
 
 echo "作業フォルダ: $DIR"
 # 合言葉つきのURLを e2e が読める場所に写す
-( while [ ! -f "$DIR/url.txt" ]; do sleep 0.2; done; cp "$DIR/url.txt" "$ROOT/dev/.mock-url" ) &
+# 作業フォルダも写す（e2e が keep.md などの書き出しを確かめるため）
+( while [ ! -f "$DIR/url.txt" ]; do sleep 0.2; done; cp "$DIR/url.txt" "$ROOT/dev/.mock-url"; echo "$DIR" > "$ROOT/dev/.mock-dir" ) &
 WHAT_DO_YOU_MEAN_CLAUDE_BIN="$ROOT/dev/mock-claude.js" \
   exec node "$ROOT/skill/what-do-you-mean/app/server.js" \
   --dir "$DIR" --session mock-main-session --cwd "$ROOT" --port "$PORT" ${NO_OPEN:+--no-open}

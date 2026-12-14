@@ -22,9 +22,11 @@ sequenceDiagram
     S-->>B: 回答を付箋に表示
     U->>B: 理解を終える → 返す文を送る
     B->>S: POST /api/return
-    S->>S: return.md を書き、分岐セッションを削除して終了
+    S->>S: return.md（「残す」なら keep.md も）を書き、分岐セッションを削除して終了
     U->>M: 「終わった」
-    M->>M: return.md を読んで本筋を直す（または押し返す）→ <DIR> を削除
+    M->>M: return.md を読んで本筋を直す（または押し返す）
+    M->>M: keep.md があれば、ユーザーの指示する場所（Notion など）へ保存
+    M->>M: <DIR> を削除
 ```
 
 ## ファイル
@@ -49,6 +51,7 @@ sequenceDiagram
 | `stickies.json` | メインのClaude | `-o` のとき置く「全体像」の付箋（`[{title, text}]`）。無ければ付箋なしで開く |
 | `url.txt` / `server.pid` / `server.log` | server.js | 起動情報 |
 | `return.md` | server.js | メインに返す文（「理解を終える」で作られる） |
+| `keep.md` | server.js | 「学んだことと疑問を残す」を選んだときだけ作る。メインのClaudeが、ユーザーの指示する場所（Notion など）へ保存してから `<DIR>` ごと消す |
 
 ## サーバーのAPI（`server.js`）
 
@@ -58,8 +61,8 @@ sequenceDiagram
 | `GET /api/init` | `main.md`・題名・プロジェクト名・セッションの有無・`stickies.json`（最大5件。`text` が文字列のものだけ） |
 | `POST /api/ask` | 付箋の質問。`deep: true` なら effort high。初回は `{action, anchor, question, sessionId(親), continueSession:false}` で親から**分岐**。続きは `{followUp, sessionId(この付箋), continueSession:true}` で同じセッションに積む |
 | `POST /api/runsql` | SQLの実行。参照だけのSQLか検査し、「いつものやり方で実行して」と頼む。**どの道具を使うかは指定しない**（`--allowedTools` を渡さないので、その人が普段 Claude Code に与えている許可がそのまま使われる）。メインが `bypassPermissions` ならそれも分身に渡す。` ```json {columns, rows}` と ` ```vega-lite`（data は書かせない）を返させる |
-| `POST /api/draft` | 返す文の下書き。分岐せず、メモだけを渡して軽いモデル（既定 sonnet）で作る |
-| `POST /api/return` | `return.md` を書き、このサーバーが作った分岐セッションの `.jsonl` を削除して終了 |
+| `POST /api/draft` | 返す文の下書き。分岐せず、メモだけを渡して軽いモデル（既定 sonnet）で作る。`mode: 'keep'` なら、すべての付箋のやりとりから「学んだこと／疑問・指摘」の下書きを作る |
+| `POST /api/return` | `{text, keep}`。`return.md`（と、`keep` が空でなければ `keep.md`）を書き、このサーバーが作った分岐セッションの `.jsonl` を削除して終了 |
 
 ### セッションの木
 
